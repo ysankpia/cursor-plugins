@@ -37,6 +37,24 @@ pstack skills use Cursor names. In Droid, read this file once per session, then 
 | A role value naming a model | `droid:<name>` for a personal droid in `~/.factory/droids/` that pins its own model and effort. `complexity` cannot raise it. |
 | The `pstack-models.mdc` rule, `~/.cursor/rules/pstack-models.mdc` | `~/.factory/pstack-models.md`, one line per role. With no file, or no line for the role, use the skill's own default, which is `inherit-parent`. A panel list launches one droid per entry, and an `inherit-parent` entry never cross-judges. |
 
+## Roles
+
+The role map has exactly these roles, and each pstack skill reads its own:
+
+```
+feature, refactoring: inherit-parent
+bug-fix: inherit-parent
+perf-issue: inherit-parent
+hillclimb: inherit-parent
+judgment and prose: inherit-parent
+arena runners: inherit-parent, inherit-parent, inherit-parent
+arena cross-judge pool: inherit-parent, inherit-parent
+swarm workers: inherit-parent
+interrogate reviewers: inherit-parent, inherit-parent, inherit-parent
+```
+
+A line for any other role came from a retired setup. Drop it when you rewrite the file and say which lines you dropped.
+
 ## setup-pstack
 
 Droid has no always-applied rule file, so `setup-pstack` writes `~/.factory/pstack-models.md` and every pstack skill reads it there. Follow its steps with these changes:
