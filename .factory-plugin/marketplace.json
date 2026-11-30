@@ -1,0 +1,16 @@
+{
+  "name": "cursor-plugins",
+  "description": "Factory Droid builds of Cursor plugins. This fork adds a Droid harness next to the official Cursor and Claude Code trees.",
+  "owner": {
+    "name": "ysankpia",
+    "url": "https://github.com/ysankpia/cursor-plugins"
+  },
+  "plugins": [
+    {
+      "name": "pstack-droid",
+      "description": "pstack for Factory Droid: the same skills, principles, and workflows, with droid roles that inherit the parent model, native paths, and a role map at ~/.factory/pstack-models.md.",
+      "source": "./harness/pstack/droid",
+      "category": "workflow"
+    }
+  ]
+}

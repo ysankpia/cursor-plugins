@@ -9,18 +9,40 @@ const PSTACK = join(ROOT, "pstack");
 const SKILLS = join(PSTACK, "skills");
 // Outside pstack/ so Cursor, which copies the whole plugin folder, does not install this tree too.
 const OUT = join(ROOT, "harness", "pstack");
-const TREE = "claude-code";
-const ADAPTER = "docs/harness/claude-code.md";
 const GUIDE = "docs/guide";
-const MANIFESTS = ["plugin.json", ".claude-plugin/plugin.json"];
 const COMMAND = "node scripts/generate-pstack-harness-trees.mjs";
 const GITHUB = "https://github.com/cursor/plugins";
 const LINK = /\]\(([^)\s]+)\)/g;
+// Each harness gets its own tree: its adapter, its manifest locations, and, where the host
+// needs it, a different agent frontmatter or folder. Cursor installs pstack/ itself.
+const TARGETS = [
+  {
+    tree: "claude-code",
+    adapter: "docs/harness/claude-code.md",
+    line: (adapter) =>
+      `In Claude Code, read [the Claude Code adapter](../../${adapter}) once per session before you follow this skill. ` +
+      "It maps the Cursor names in pstack skills to Claude Code.",
+    manifests: ["plugin.json", ".claude-plugin/plugin.json"],
+    agents: "agents",
+    agent: (path, text) => text,
+  },
+  {
+    tree: "droid",
+    adapter: "docs/harness/droid.md",
+    line: (adapter) =>
+      `In Factory Droid, read [the Droid adapter](../../${adapter}) once per session before you follow this skill. ` +
+      "It maps the Cursor names in pstack skills to Droid tools.",
+    manifests: ["plugin.json", ".factory-plugin/plugin.json"],
+    agents: "droids",
+    agent: droidAgent,
+    manifestName: "pstack-droid",
+  },
+];
 const README = `# pstack harness tree
 
-This folder is generated from \`pstack/skills\`, \`pstack/agents\`, \`pstack/${GUIDE}\`, \`pstack/${ADAPTER}\`, \`pstack/README.md\`, \`pstack/LICENSE\`, and \`pstack/plugin.json\`. Do not edit it by hand.
+This folder is generated from \`pstack/skills\`, \`pstack/agents\`, \`pstack/${GUIDE}\`, \`pstack/docs/harness/claude-code.md\`, \`pstack/docs/harness/droid.md\`, \`pstack/README.md\`, \`pstack/LICENSE\`, and \`pstack/plugin.json\`. Do not edit it by hand.
 
-Cursor uses \`pstack/\` directly, and Claude Code installs \`${TREE}/\`. The tree leaves out the rest of \`pstack/\`, such as \`pstack/automations\` and \`pstack/assets\`. A relative link to a pstack file that the tree leaves out points at that file on GitHub \`main\` instead.
+Cursor uses \`pstack/\` directly. Claude Code installs \`claude-code/\`, and Factory Droid installs \`droid/\`. The trees leave out the rest of \`pstack/\`, such as \`pstack/automations\` and \`pstack/assets\`. A relative link to a pstack file that a tree leaves out points at that file on GitHub \`main\` instead.
 
 After editing those sources, run \`${COMMAND}\` from the repository root and commit the result.
 `;
@@ -64,6 +86,23 @@ function file(path) {
   return { bytes: readFileSync(path), executable: (statSync(path).mode & 0o111) !== 0 };
 }
 
+// A Droid droid takes its model from the role map instead of a Cursor slug, and a read-only
+// droid declares its tool policy rather than relying on a readonly spawn flag.
+function droidAgent(path, text) {
+  const name = posix.basename(path, ".md");
+  const end = text.indexOf("\n---", 4);
+  const frontmatter = text
+    .slice(0, end)
+    .replace(/^\s*(is_background|model|reasoningEffort|effort):.*$/gm, "")
+    .replace(/\n+$/, "");
+  const tools = name === "comment-sicko" ? "\ntools: read-only" : "";
+  const body = text
+    .slice(end + 4)
+    .replaceAll("~/.cursor/plugins/", "~/.factory/plugins/cache/")
+    .replaceAll(".cursor-plugin/plugin.json", ".factory-plugin/plugin.json");
+  return `${frontmatter}\nmodel: inherit${tools}\n---${body}`;
+}
+
 const skills = readdirSync(SKILLS).filter((name) => existsSync(join(SKILLS, name, "SKILL.md")));
 
 function classify(skill) {
@@ -96,9 +135,11 @@ for (const [skill, { usesCursorNames, wrap }] of classes) {
   if (name !== skill) problems.push(`skills/${skill}/SKILL.md has name ${JSON.stringify(name ?? "")}, not its folder name ${skill}`);
   if (!SKILL_NAME.test(skill) || skill.length > 64) problems.push(`skills/${skill} is not lowercase words joined by hyphens, at most 64 characters`);
 }
-const adapter = readFileSync(join(PSTACK, ADAPTER), "utf8");
-for (const [key, using] of users) {
-  if (!adapter.includes(key)) problems.push(`Claude Code adapter has no row for ${key}, used by ${using.join(", ")}`);
+for (const target of TARGETS) {
+  const adapter = readFileSync(join(PSTACK, target.adapter), "utf8");
+  for (const [key, using] of users) {
+    if (!adapter.includes(key)) problems.push(`${target.adapter} has no row for ${key}, used by ${using.join(", ")}`);
+  }
 }
 for (const problem of problems) console.log(`FAIL ${problem}`);
 if (problems.length > 0) process.exit(1);
@@ -115,33 +156,47 @@ function has(files, path) {
   return files.has(path) || [...files.keys()].some((key) => key.startsWith(`${path}/`));
 }
 
-function render() {
-  // Skills read the adapter, the guide, and the README at runtime, so Claude Code never fetches them.
+function render(target) {
+  // Skills read the adapter, the guide, and the README at runtime, so an installed tree never fetches them.
   const copies = [
     ...walk(SKILLS),
     ...walk(join(PSTACK, "agents")),
     ...walk(join(PSTACK, GUIDE)),
-    join(PSTACK, ADAPTER),
+    join(PSTACK, target.adapter),
     join(PSTACK, "README.md"),
   ];
   const files = new Map(copies.map((path) => [relative(PSTACK, path), file(path)]));
-  const line =
-    `In Claude Code, read [the Claude Code adapter](../../${ADAPTER}) once per session before you follow this skill. ` +
-    "It maps the Cursor names in pstack skills to Claude Code.";
+  const line = target.line(target.adapter);
   for (const [skill, { wrap }] of classes) {
     const path = `skills/${skill}/SKILL.md`;
     const text = files.get(path).bytes.toString("utf8");
     if (wrap) files.get(path).bytes = Buffer.from(text.replace(/^(# .*)\n+/m, `$1\n\n${line}\n\n`));
   }
+  if (target.agents !== "agents") {
+    for (const [path, entry] of [...files]) {
+      if (!path.startsWith("agents/")) continue;
+      files.delete(path);
+      files.set(`${target.agents}/${path.slice("agents/".length)}`, {
+        bytes: Buffer.from(target.agent(path, entry.bytes.toString("utf8"))),
+        executable: entry.executable,
+      });
+    }
+  }
   files.set("LICENSE", file(join(PSTACK, "LICENSE")));
-  for (const manifest of MANIFESTS) files.set(manifest, file(join(PSTACK, "plugin.json")));
+  const manifest = readFileSync(join(PSTACK, "plugin.json"));
+  for (const path of target.manifests) {
+    const bytes = target.manifestName
+      ? Buffer.from(`${JSON.stringify({ ...JSON.parse(manifest.toString("utf8")), name: target.manifestName }, null, 2)}\n`)
+      : manifest;
+    files.set(path, { bytes, executable: false });
+  }
   for (const [path, entry] of files) {
     if (!path.endsWith(".md")) continue;
     const text = entry.bytes.toString("utf8").replace(LINK, (link, href) => {
-      const target = resolve(path, href);
-      if (!target || target.split("/")[0] === ".." || has(files, target)) return link;
-      const kind = statSync(join(PSTACK, target)).isDirectory() ? "tree" : "blob";
-      return `](${GITHUB}/${kind}/main/pstack/${target}${href.slice(href.search(/[#?]|$/))})`;
+      const resolved = resolve(path, href);
+      if (!resolved || resolved.split("/")[0] === ".." || has(files, resolved)) return link;
+      const kind = statSync(join(PSTACK, resolved)).isDirectory() ? "tree" : "blob";
+      return `](${GITHUB}/${kind}/main/pstack/${resolved}${href.slice(href.search(/[#?]|$/))})`;
     });
     entry.bytes = Buffer.from(text);
   }
@@ -150,15 +205,17 @@ function render() {
 
 // Claude Code installs only the tree, so a relative link that works from pstack/ has to work inside the tree too.
 // Links to pstack files that the tree leaves out already point at GitHub, so a failure here is a link that leaves pstack/.
-const files = render();
 const rendered = new Map([["README.md", { bytes: Buffer.from(README), executable: false }]]);
 const dangling = [];
-for (const [path, entry] of files) {
-  rendered.set(`${TREE}/${path}`, entry);
-  if (!path.endsWith(".md")) continue;
-  for (const [, href] of entry.bytes.toString("utf8").matchAll(LINK)) {
-    const target = resolve(path, href);
-    if (target && !has(files, target)) dangling.push(`harness/pstack/${TREE}/${path} links to ${href}, which is not in the tree`);
+for (const target of TARGETS) {
+  const files = render(target);
+  for (const [path, entry] of files) {
+    rendered.set(`${target.tree}/${path}`, entry);
+    if (!path.endsWith(".md")) continue;
+    for (const [, href] of entry.bytes.toString("utf8").matchAll(LINK)) {
+      const resolved = resolve(path, href);
+      if (resolved && !has(files, resolved)) dangling.push(`harness/pstack/${target.tree}/${path} links to ${href}, which is not in the tree`);
+    }
   }
 }
 for (const link of dangling) console.log(`FAIL ${link}`);

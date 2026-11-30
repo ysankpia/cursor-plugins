@@ -1,0 +1,61 @@
+name: Sync upstream cursor/plugins
+
+on:
+  schedule:
+    - cron: "15 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Merge upstream and regenerate the Droid tree
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/cursor/plugins.git
+          git fetch --no-tags upstream main
+          git merge --no-edit upstream/main
+          node scripts/generate-pstack-harness-trees.mjs
+
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(sync): merge cursor/plugins and regenerate harness trees"
+          fi
+          if [ -z "$(git rev-list origin/main..HEAD)" ]; then
+            echo "upstream is already merged"
+            exit 0
+          fi
+          git push
+
+      - name: Report a failed sync
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          open=$(gh issue list --state open --search 'sync failed in:title' --json number --jq 'length')
+          if [ "$open" != "0" ]; then
+            echo "an open sync-failure issue already exists"
+            exit 0
+          fi
+          gh issue create \
+            --title "sync failed: cursor/plugins" \
+            --body "The daily merge from cursor/plugins failed, so this fork still serves the previous pstack release. Read $RUN_URL. Fix the conflict or the generator, then close this issue."
