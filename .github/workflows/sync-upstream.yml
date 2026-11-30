@@ -31,6 +31,12 @@ jobs:
           git merge --no-edit upstream/main
           node scripts/generate-pstack-harness-trees.mjs
 
+      - name: Validate plugin definitions
+        run: |
+          set -euo pipefail
+          npm install --no-save --silent ajv ajv-formats
+          node scripts/validate-plugins.mjs
+
       - name: Commit and push
         run: |
           set -euo pipefail
