@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: write
-  workflows: write
 
 jobs:
   sync:
@@ -28,8 +27,16 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream https://github.com/cursor/plugins.git
           git fetch --no-tags upstream main
-          git merge --no-edit upstream/main
+          git merge --no-commit --no-ff --no-edit upstream/main
           node scripts/generate-pstack-harness-trees.mjs
+
+      - name: Keep this fork's workflow files
+        run: |
+          set -euo pipefail
+          # GITHUB_TOKEN cannot create or update files under .github/workflows/.
+          # Restore the fork's copies so the push below only carries everything else.
+          git restore --source=HEAD --staged --worktree -- .github/workflows || true
+          ls -1 .github/workflows
 
       - name: Check the Droid adapter against upstream roles
         run: node scripts/check-droid-adapter.mjs
