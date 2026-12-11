@@ -7,7 +7,7 @@ on:
 
 permissions:
   contents: write
-  issues: write
+  workflows: write
 
 jobs:
   sync:
@@ -56,17 +56,15 @@ jobs:
       - name: Report a failed sync
         if: failure()
         env:
-          GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
-          existing=$(gh issue list --state open --search 'sync failed in:title' --json number --jq '.[0].number // empty')
-          if [ -n "$existing" ]; then
-            gh issue comment "$existing" --body "Still failing: $RUN_URL"
-            exit 0
-          fi
-          gh issue create \
-            --title "sync failed: cursor/plugins" \
-            --body "The daily sync from cursor/plugins failed, so this fork still serves the previous pstack release. Read $RUN_URL. Fix the merge conflict, the generator, or the role list, then close this issue." \
-            --assignee "$OWNER"
+          {
+            echo "## sync failed: cursor/plugins"
+            echo ""
+            echo "The daily sync from cursor/plugins failed, so this fork still serves the previous pstack release."
+            echo ""
+            echo "Read $RUN_URL."
+            echo ""
+            echo "Fix the merge conflict, the generator, or the role list."
+          } >> "$GITHUB_STEP_SUMMARY"
